@@ -53,10 +53,12 @@ class MessageRouter:
         # Run handler command if configured
         if handler_config.get('command'):
             try:
+                # Run as shell command to support pipes, redirects, etc.
                 subprocess.run(
-                    [handler_config['command'], msg_name],
+                    handler_config['command'],
                     input=msg_data,
                     text=True,
+                    shell=True,
                     check=False
                 )
             except Exception as e:
