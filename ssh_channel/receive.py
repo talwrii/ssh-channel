@@ -13,12 +13,11 @@ import termios
 import tty
 import argparse
 from pathlib import Path
-import yaml
 
 class OSCInterceptor:
     
     def __init__(self, config_path=None):
-        self.config_path = config_path or Path.home() / '.config' / 'ssh-data-channel' / 'config.yaml'
+        self.config_path = config_path or Path.home() / '.config' / 'ssh-channel.conf'
         self.handlers = {}
         self.load_config()
         
@@ -26,15 +25,23 @@ class OSCInterceptor:
         self.osc_pattern = re.compile(rb'\x1b\](\d+);([^\x07\x1b]*?)(?:\x07|\x1b\\)', re.DOTALL)
     
     def load_config(self):
-        """Load OSC handler configuration"""
+        """Load OSC handler configuration from simple format"""
         try:
             if self.config_path.exists():
                 with open(self.config_path) as f:
-                    config = yaml.safe_load(f) or {}
-                    # Load OSC-specific handlers
-                    osc_handlers = config.get('osc_handlers', {})
-                    for osc_num, handler_config in osc_handlers.items():
-                        self.handlers[int(osc_num)] = handler_config
+                    for line in f:
+                        line = line.strip()
+                        if line and not line.startswith('#'):
+                            # Format: osc_num:command or osc_num:command:passthrough
+                            parts = line.split(':')
+                            if len(parts) >= 2:
+                                osc_num = int(parts[0])
+                                command = parts[1]
+                                passthrough = parts[2].lower() == 'true' if len(parts) > 2 else True
+                                self.handlers[osc_num] = {
+                                    'command': command,
+                                    'passthrough': passthrough
+                                }
         except Exception as e:
             print(f"Error loading config: {e}", file=sys.stderr)
     
@@ -42,17 +49,11 @@ class OSCInterceptor:
         """Handle intercepted OSC sequence"""
         handler_config = self.handlers.get(osc_num, {})
         
-        # Log if enabled
-        if handler_config.get('log'):
-            log_msg = f"OSC {osc_num}: {data[:100]}{'...' if len(data) > 100 else ''}\n"
-            with open(handler_config['log'], 'a') as f:
-                f.write(log_msg)
-        
         # Run callback script if configured
-        if handler_config.get('script'):
+        if handler_config.get('command'):
             try:
                 subprocess.run(
-                    [handler_config['script'], str(osc_num)],
+                    [handler_config['command'], str(osc_num)],
                     input=data,
                     text=True,
                     check=False
